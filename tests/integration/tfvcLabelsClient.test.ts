@@ -89,6 +89,28 @@ describe('RestTfvcLabelsClient', () => {
     ]);
   });
 
+  it('synthesizes missing ancestor folders for old labels that only recorded a deep, specific path', async () => {
+    // Simulates an old label created against a single deep file, with no entries for any of its
+    // containing folders (not even the project root) — see formatting.ts parentPath/leafSegment.
+    mockGetLabelItems.mockResolvedValue([{ path: '$/Proj/A/B/C/File.txt', isFolder: false }]);
+
+    const client = new RestTfvcLabelsClient();
+
+    const rootChildren = await client.getLabelFolderContents('label-1', '$/Proj');
+    expect(rootChildren).toEqual([expect.objectContaining({ path: '$/Proj/A', name: 'A', type: 'folder' })]);
+
+    const aChildren = await client.getLabelFolderContents('label-1', '$/Proj/A');
+    expect(aChildren).toEqual([expect.objectContaining({ path: '$/Proj/A/B', name: 'B', type: 'folder' })]);
+
+    const bChildren = await client.getLabelFolderContents('label-1', '$/Proj/A/B');
+    expect(bChildren).toEqual([expect.objectContaining({ path: '$/Proj/A/B/C', name: 'C', type: 'folder' })]);
+
+    const cChildren = await client.getLabelFolderContents('label-1', '$/Proj/A/B/C');
+    expect(cChildren).toEqual([
+      expect.objectContaining({ path: '$/Proj/A/B/C/File.txt', name: 'File.txt', type: 'file' }),
+    ]);
+  });
+
   it('wraps unknown errors as a DataAccessError', async () => {
     mockGetLabels.mockRejectedValue(new Error('boom'));
     const client = new RestTfvcLabelsClient();

@@ -71,6 +71,35 @@ function mapItem(item: TfvcItem): LabelItem {
   };
 }
 
+// Some older TFVC labels only recorded the specific files/folders that were explicitly labeled,
+// without entries for their containing directories. getLabelFolderContents finds a node's direct
+// children by exact parent-path match, so a missing intermediate folder breaks that chain: the
+// folder tree can't connect the scope root down to the deeply nested item and collapses back to
+// showing just the server root ("$") instead of the real hierarchy. Synthesizing the missing
+// ancestor folders restores a complete, walkable hierarchy for every item regardless of how the
+// label originally recorded it.
+function withSynthesizedAncestors(items: LabelItem[]): LabelItem[] {
+  const byPath = new Map<string, LabelItem>(items.map((item) => [item.path, item]));
+  for (const item of items) {
+    let ancestorPath = parentPath(item.path);
+    // Guard against pathological/cyclical path data in very old labels; parentPath always
+    // strictly shortens its input, so this should never actually be reached.
+    let guard = 0;
+    while (ancestorPath && !byPath.has(ancestorPath) && guard < 1000) {
+      byPath.set(ancestorPath, {
+        path: ancestorPath,
+        name: leafSegment(ancestorPath),
+        type: 'folder',
+        changeset: item.changeset,
+        checkedInDate: item.checkedInDate,
+      });
+      ancestorPath = parentPath(ancestorPath);
+      guard += 1;
+    }
+  }
+  return Array.from(byPath.values());
+}
+
 export class RestTfvcLabelsClient implements TfvcLabelsClient {
   private readonly client = getClient(TfvcRestClient);
   private readonly itemsCache = new Map<string, LabelItem[]>();
@@ -131,7 +160,7 @@ export class RestTfvcLabelsClient implements TfvcLabelsClient {
       return cached;
     }
     const items = await this.client.getLabelItems(labelId);
-    const mapped = (items ?? []).map(mapItem);
+    const mapped = withSynthesizedAncestors((items ?? []).map(mapItem));
     this.itemsCache.set(labelId, mapped);
     return mapped;
   }
