@@ -14,6 +14,17 @@ const isProd = mode === 'production';
 // switched to client-side by App.tsx, not a separate bundle/contribution.
 const hubs = [{ name: 'label-list', entry: 'src/hubs/label-list/index.ts' }];
 
+// azure-devops-extension-sdk's package.json "exports" map points the "import" condition at
+// esm/SDK.min.js (a real ES module) but the "require" condition at the package-root SDK.min.js
+// (a raw, unguarded AMD `define(...)` bundle). Our own code only ever imports the package via a
+// genuine ESM `import`, so it always gets esm/SDK.min.js — but azureDevOpsApiAmdPlugin rewrites
+// azure-devops-extension-api's internal AMD dependency on this package into a plain
+// require("azure-devops-extension-sdk") call, which resolves via the "require" condition instead.
+// That pulls in the raw AMD build (crashing at runtime with "define is not defined", since no AMD
+// loader is present) and would also create a second, never-initialized SDK module instance. This
+// alias forces every reference — import or require — to resolve to the same ESM file.
+const sdkEsmEntry = path.join(rootDir, 'node_modules', 'azure-devops-extension-sdk', 'esm', 'SDK.min.js');
+
 async function build() {
   for (const hub of hubs) {
     const outDir = path.join(rootDir, 'dist', hub.name);
@@ -22,6 +33,7 @@ async function build() {
     await esbuild.build({
       entryPoints: [path.join(rootDir, hub.entry)],
       plugins: [azureDevOpsApiAmdPlugin],
+      alias: { 'azure-devops-extension-sdk': sdkEsmEntry },
       bundle: true,
       outfile: path.join(outDir, 'index.js'),
       minify: isProd,
