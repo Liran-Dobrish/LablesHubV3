@@ -52,6 +52,14 @@ function mapLabel(ref: TfvcLabelRefLike, scopePath: string): TfvcLabel {
   };
 }
 
+// Folders before files, alphabetically within each group (matches Azure DevOps' version control explorer ordering).
+function compareItems(a: LabelItem, b: LabelItem): number {
+  if (a.type !== b.type) {
+    return a.type === 'folder' ? -1 : 1;
+  }
+  return a.name.localeCompare(b.name);
+}
+
 function mapItem(item: TfvcItem): LabelItem {
   const path = item.path ?? '';
   return {
@@ -111,7 +119,7 @@ export class RestTfvcLabelsClient implements TfvcLabelsClient {
   async getLabelFolderContents(labelId: string, folderPath: string): Promise<LabelItem[]> {
     try {
       const allItems = await this.getAllItems(labelId);
-      return allItems.filter((item) => parentPath(item.path) === folderPath);
+      return allItems.filter((item) => parentPath(item.path) === folderPath).sort(compareItems);
     } catch (error) {
       throw toDataAccessError(error);
     }

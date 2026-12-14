@@ -70,6 +70,25 @@ describe('RestTfvcLabelsClient', () => {
     expect(children.map((c: { name: string }) => c.name).sort()).toEqual(['File1.txt', 'Sub']);
   });
 
+  it('getLabelFolderContents orders folders before files, alphabetically within each group', async () => {
+    mockGetLabelItems.mockResolvedValue([
+      { path: '$/Proj/Folder/zebra.txt', isFolder: false },
+      { path: '$/Proj/Folder/Zeta', isFolder: true },
+      { path: '$/Proj/Folder/apple.txt', isFolder: false },
+      { path: '$/Proj/Folder/Alpha', isFolder: true },
+    ]);
+
+    const client = new RestTfvcLabelsClient();
+    const children = await client.getLabelFolderContents('label-1', '$/Proj/Folder');
+
+    expect(children.map((c: { name: string; type: string }) => [c.name, c.type])).toEqual([
+      ['Alpha', 'folder'],
+      ['Zeta', 'folder'],
+      ['apple.txt', 'file'],
+      ['zebra.txt', 'file'],
+    ]);
+  });
+
   it('wraps unknown errors as a DataAccessError', async () => {
     mockGetLabels.mockRejectedValue(new Error('boom'));
     const client = new RestTfvcLabelsClient();
