@@ -52,6 +52,10 @@ type TreeCellItemProvider = IItemProvider<ITreeItemEx<FolderCellData> | IReadonl
 export const LabelFolderTree: React.FC<LabelFolderTreeProps> = ({ label, selectedPath, onSelectNode }) => {
   const [treeItemProvider, setTreeItemProvider] = React.useState<TreeItemProvider<FolderCellData> | null>(null);
   const loadedPaths = React.useRef(new Set<string>());
+  // Every folder node the tree currently knows about (loaded or not yet expanded), keyed by its
+  // TFVC path. This lets a path be located and expanded even while it isn't visible yet — e.g.
+  // when a folder is opened from the contents panel (double-click) rather than clicked in the tree.
+  const nodesByPath = React.useRef(new Map<string, ITreeItem<FolderCellData>>());
 
   const loadChildren = React.useCallback(
     async (path: string): Promise<LabelFolderNode[]> => {
@@ -66,18 +70,22 @@ export const LabelFolderTree: React.FC<LabelFolderTreeProps> = ({ label, selecte
   React.useEffect(() => {
     let cancelled = false;
     loadedPaths.current = new Set();
+    nodesByPath.current = new Map();
     void (async () => {
       const children = await loadChildren(label.scopePath);
       if (cancelled) {
         return;
       }
+      const childItems = children.map(buildTreeItem);
       const rootItem: ITreeItem<FolderCellData> = {
         id: label.scopePath,
         data: { name: { text: leafSegment(label.scopePath) || label.scopePath, iconProps: { iconName: 'FabricFolder' } } },
         expanded: true,
-        childItems: children.length > 0 ? children.map(buildTreeItem) : undefined,
+        childItems: childItems.length > 0 ? childItems : undefined,
       };
       loadedPaths.current.add(label.scopePath);
+      nodesByPath.current.set(label.scopePath, rootItem);
+      children.forEach((node, index) => nodesByPath.current.set(node.path, childItems[index]));
       setTreeItemProvider(new TreeItemProvider<FolderCellData>([rootItem]));
     })();
     return () => {
@@ -85,29 +93,58 @@ export const LabelFolderTree: React.FC<LabelFolderTreeProps> = ({ label, selecte
     };
   }, [label.id, label.scopePath, loadChildren]);
 
+  // Fetches and splices in a folder's children (if not already loaded), registering the new
+  // child nodes by path so they can later be found/expanded even before they're made visible.
+  const loadAndRegisterChildren = React.useCallback(
+    (provider: TreeItemProvider<FolderCellData>, node: ITreeItem<FolderCellData>): Promise<void> => {
+      const path = node.id;
+      if (!path || loadedPaths.current.has(path)) {
+        return Promise.resolve();
+      }
+      const placeholder = node.childItems?.[0];
+      return loadChildren(path).then((children) => {
+        loadedPaths.current.add(path);
+        const childItems = children.map(buildTreeItem);
+        provider.splice(node, placeholder ? [placeholder] : undefined, [{ items: childItems }]);
+        children.forEach((child, index) => nodesByPath.current.set(child.path, childItems[index]));
+      });
+    },
+    [loadChildren]
+  );
+
   const handleToggle = React.useCallback(
     (_event: React.SyntheticEvent<HTMLElement>, treeItem: ITreeItemEx<FolderCellData>) => {
       if (!treeItemProvider) {
         return;
       }
       const underlyingItem = treeItem.underlyingItem;
-      const path = underlyingItem.id;
-      if (!path) {
+      if (!underlyingItem.id) {
         return;
       }
       treeItemProvider.toggle(underlyingItem);
-      if (underlyingItem.expanded && !loadedPaths.current.has(path)) {
-        const placeholder = underlyingItem.childItems?.[0];
-        void loadChildren(path).then((children) => {
-          loadedPaths.current.add(path);
-          treeItemProvider.splice(underlyingItem, placeholder ? [placeholder] : undefined, [
-            { items: children.map(buildTreeItem) },
-          ]);
-        });
+      if (underlyingItem.expanded) {
+        void loadAndRegisterChildren(treeItemProvider, underlyingItem);
       }
     },
-    [treeItemProvider, loadChildren]
+    [treeItemProvider, loadAndRegisterChildren]
   );
+
+  // Keeps the tree in sync when the selected folder changes from outside a direct tree click —
+  // e.g. a folder was "opened" via double-click in the contents panel — by expanding (and lazily
+  // loading) that node. No-ops for a path the tree doesn't know about yet or is already expanded.
+  React.useEffect(() => {
+    if (!treeItemProvider || !selectedPath) {
+      return;
+    }
+    const node = nodesByPath.current.get(selectedPath);
+    if (!node) {
+      return;
+    }
+    if (!node.expanded) {
+      treeItemProvider.toggle(node);
+    }
+    void loadAndRegisterChildren(treeItemProvider, node);
+  }, [treeItemProvider, selectedPath, loadAndRegisterChildren]);
 
   const handleSelect = React.useCallback(
     (_event: React.SyntheticEvent<HTMLElement>, treeRow: ITreeRow<FolderCellData>) => {

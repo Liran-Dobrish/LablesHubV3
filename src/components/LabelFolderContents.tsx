@@ -3,7 +3,7 @@
 import * as React from 'react';
 import { Button } from 'azure-devops-ui/Button';
 import { Table, SimpleTableCell, renderEmptyCell } from 'azure-devops-ui/Table';
-import type { ITableColumn } from 'azure-devops-ui/Table';
+import type { ITableColumn, ITableRow } from 'azure-devops-ui/Table';
 import { renderListCell } from 'azure-devops-ui/List';
 import { ArrayItemProvider } from 'azure-devops-ui/Utilities/Provider';
 import { tfvcLabelsClient } from '../services/tfvcLabelsClient';
@@ -15,6 +15,8 @@ import { strings } from '../common/strings';
 export interface LabelFolderContentsProps {
   labelId: string;
   folderPath: string;
+  /** Called when a folder row is double-clicked/activated, so the caller can navigate into it. */
+  onOpenFolder: (path: string) => void;
 }
 
 const PAGE_SIZE = 200;
@@ -76,7 +78,7 @@ const columns: ITableColumn<LabelItem>[] = [
   { id: 'additional', name: strings.folderContentsAdditionalColumn, renderCell: renderAdditionalCell, width: -15 },
 ];
 
-export const LabelFolderContents: React.FC<LabelFolderContentsProps> = ({ labelId, folderPath }) => {
+export const LabelFolderContents: React.FC<LabelFolderContentsProps> = ({ labelId, folderPath, onOpenFolder }) => {
   const [items, setItems] = React.useState<LabelItem[] | null>(null);
   const [error, setError] = React.useState<DataAccessError | null>(null);
   const [visibleCount, setVisibleCount] = React.useState(PAGE_SIZE);
@@ -104,6 +106,15 @@ export const LabelFolderContents: React.FC<LabelFolderContentsProps> = ({ labelI
   }, [labelId, folderPath]);
 
   React.useEffect(() => load(), [load]);
+
+  const handleActivate = React.useCallback(
+    (_event: React.SyntheticEvent<HTMLElement>, tableRow: ITableRow<LabelItem>) => {
+      if (tableRow.data.type === 'folder') {
+        onOpenFolder(tableRow.data.path);
+      }
+    },
+    [onOpenFolder]
+  );
 
   if (error) {
     return (
@@ -133,6 +144,8 @@ export const LabelFolderContents: React.FC<LabelFolderContentsProps> = ({ labelI
         ariaLabel={strings.folderContentsAriaLabel}
         columns={columns}
         itemProvider={itemProvider}
+        onActivate={handleActivate}
+        singleClickActivation={false}
       />
       {visibleCount < items.length && (
         <Button

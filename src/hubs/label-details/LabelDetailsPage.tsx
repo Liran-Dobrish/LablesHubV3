@@ -84,7 +84,13 @@ export const LabelDetailsPage: React.FC<LabelDetailsPageProps> = ({ labelId, onB
                 )}
               />
               <div className="tfvc-label-folder-contents-pane flex-grow">
-                {selectedFolderPath && <LabelFolderContents labelId={label.id} folderPath={selectedFolderPath} />}
+                {selectedFolderPath && (
+                  <LabelFolderContents
+                    labelId={label.id}
+                    folderPath={selectedFolderPath}
+                    onOpenFolder={setSelectedFolderPath}
+                  />
+                )}
               </div>
             </section>
           </Card>
